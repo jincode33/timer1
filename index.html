@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>하루집중 뽀모도로 타이머</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts Inter & Noto Sans KR -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons (벡터 아이콘 전용 라이브러리) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+            transition: background-color 0.5s ease, color 0.5s ease;
+        }
+        /* 프로그레스 바 대시 애니메이션 부드러운 연출 */
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.3s linear;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        /* 사용자 정의 스크롤바 스타일 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0,0,0,0.1);
+            border-radius: 9999px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.15);
+        }
+    </style>
+    <script>
+        // Tailwind Config 확장
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        tomato: {
+                            50: '#fff5f5',
+                            100: '#ffe3e3',
+                            500: '#ff6b6b',
+                            600: '#fa5252',
+                            700: '#e64980'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-gradient-to-br from-rose-50 to-orange-50 min-h-screen flex items-center justify-center p-4 transition-all duration-700">
+
+    <div class="w-full max-w-lg bg-white/80 backdrop-blur-xl shadow-2xl rounded-3xl p-6 md:p-8 border border-white/40 transition-all duration-500 relative overflow-hidden">
+        
+        <!-- 탑 유틸리티 바 (설정, 다크모드, 리셋 통계) -->
+        <div class="flex items-center justify-between mb-6">
+            <div class="flex items-center gap-2">
+                <span class="flex h-3 w-3 relative">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" id="live-indicator"></span>
+                    <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500" id="live-indicator-dot"></span>
+                </span>
+                <span class="text-xs font-semibold tracking-wider text-neutral-500 uppercase" id="mode-badge">WORK SESSION</span>
+            </div>
+            
+            <div class="flex items-center gap-2">
+                <!-- 통계 요약 (완료 세션 개수) -->
+                <div class="flex items-center gap-1 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 px-3 py-1 rounded-full text-xs font-medium">
+                    <i data-lucide="award" class="w-3.5 h-3.5 text-yellow-500"></i>
+                    <span id="session-count-badge">0 / 4 완료</span>
+                </div>
+                <!-- 설정 버튼 -->
+                <button onclick="toggleSettingsModal(true)" class="p-2 rounded-xl text-neutral-600 hover:bg-neutral-100 transition-colors focus:outline-none" title="타이머 설정">
+                    <i data-lucide="settings" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- 타이머 모드 탭 셀렉터 -->
+        <div class="grid grid-cols-3 gap-1 bg-neutral-100 p-1.5 rounded-2xl mb-8">
+            <button onclick="switchMode('work')" id="btn-work" class="py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-300 bg-white text-tomato-500 shadow-sm">
+                🍅 집중
+            </button>
+            <button onclick="switchMode('short')" id="btn-short" class="py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-300 text-neutral-600 hover:text-neutral-900">
+                🌱 짧은 휴식
+            </button>
+            <button onclick="switchMode('long')" id="btn-long" class="py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-300 text-neutral-600 hover:text-neutral-900">
+                🌊 긴 휴식
+            </button>
+        </div>
+
+        <!-- 원형 타이머 카운트다운 영역 -->
+        <div class="flex flex-col items-center justify-center my-6 relative">
+            <div class="relative w-72 h-72 flex items-center justify-center">
+                
+                <!-- SVG 원형 프로그레스 트랙 -->
+                <svg class="w-full h-full transform" viewBox="0 0 200 200">
+                    <!-- 배경 원형 -->
+                    <circle 
+                        cx="100" 
+                        cy="100" 
+                        r="90" 
+                        class="stroke-neutral-100" 
+                        stroke-width="8" 
+                        fill="transparent" 
+                    />
+                    <!-- 실시간 프로그레스 라인 -->
+                    <circle 
+                        id="timer-progress"
+                        cx="100" 
+                        cy="100" 
+                        r="90" 
+                        class="progress-ring__circle stroke-tomato-500" 
+                        stroke-width="8" 
+                        fill="transparent" 
+                        stroke-dasharray="565.48"
+                        stroke-dashoffset="0"
+                        stroke-linecap="round"
+                    />
+                </svg>
+
+                <!-- 시간 텍스트 내부 배치 -->
+                <div class="absolute inset-0 flex flex-col items-center justify-center select-none">
+                    <!-- 현재 지정된 메인 태스크 짧은 요약 -->
+                    <p id="current-task-display" class="text-xs text-neutral-400 font-medium tracking-tight mb-1 text-center max-w-[180px] truncate">
+                        작업을 등록해 보세요!
+                    </p>
+                    <span id="time-display" class="text-5xl md:text-6xl font-bold tracking-tight text-neutral-800">25:00</span>
+                    <span id="state-text" class="text-sm font-semibold text-tomato-500 mt-2 tracking-widest uppercase">집중하는 시간</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 컨트롤 버튼 레이아웃 -->
+        <div class="flex items-center justify-center gap-4 mb-8">
+            <!-- 리셋 버튼 -->
+            <button onclick="resetTimer()" class="p-4 rounded-full bg-neutral-100 text-neutral-600 hover:bg-neutral-200 hover:scale-105 active:scale-95 transition-all focus:outline-none" title="타이머 초기화">
+                <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+            </button>
+
+            <!-- 시작/일시정지 버튼 -->
+            <button onclick="toggleTimer()" id="btn-play" class="w-20 h-20 rounded-full bg-tomato-500 text-white flex items-center justify-center shadow-lg shadow-tomato-500/20 hover:bg-tomato-600 hover:scale-105 active:scale-95 transition-all focus:outline-none">
+                <i data-lucide="play" class="w-8 h-8 fill-current" id="icon-play"></i>
+            </button>
+
+            <!-- 다음 단계 강제 스킵 버튼 -->
+            <button onclick="skipSession()" class="p-4 rounded-full bg-neutral-100 text-neutral-600 hover:bg-neutral-200 hover:scale-105 active:scale-95 transition-all focus:outline-none" title="건너뛰기">
+                <i data-lucide="chevron-right" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- 할 일(태스크) 관리 목록 섹션 -->
+        <div class="border-t border-neutral-100 pt-6">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-md font-bold text-neutral-800 flex items-center gap-1.5">
+                    <i data-lucide="check-square" class="w-4 h-4 text-tomato-500"></i>
+                    오늘의 집중 태스크
+                </h3>
+                <span id="task-completion-stats" class="text-xs font-semibold text-neutral-400">0개 완료됨</span>
+            </div>
+
+            <!-- 새 태스크 입력란 -->
+            <form onsubmit="handleAddTask(event)" class="flex gap-2 mb-4">
+                <input 
+                    type="text" 
+                    id="input-task-name"
+                    placeholder="어떤 멋진 작업을 집중해 볼까요?" 
+                    class="flex-1 bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-tomato-400 focus:bg-white transition-colors"
+                />
+                <button type="submit" class="bg-tomato-500 hover:bg-tomato-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-1 focus:outline-none active:scale-95">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    추가
+                </button>
+            </form>
+
+            <!-- 태스크 목록 컨테이너 -->
+            <div id="task-list" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                <!-- 동적으로 채워질 예정 (비어있을 때 아래가 노출) -->
+                <div id="empty-task-placeholder" class="text-center py-6 text-neutral-400 text-xs">
+                    등록된 태스크가 없습니다. 집중할 항목을 추가해 보세요!
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 설정 모달창 (딤처리 백드롭) -->
+    <div id="settings-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50 transition-all duration-300 opacity-0">
+        <div class="bg-white rounded-3xl w-full max-w-sm p-6 shadow-2xl scale-95 transition-all duration-300" id="settings-modal-card">
+            
+            <div class="flex items-center justify-between mb-5 border-b border-neutral-100 pb-3">
+                <h3 class="text-lg font-bold text-neutral-800 flex items-center gap-1.5">
+                    <i data-lucide="sliders" class="w-5 h-5 text-tomato-500"></i>
+                    타이머 설정
+                </h3>
+                <button onclick="toggleSettingsModal(false)" class="p-1 rounded-lg text-neutral-400 hover:bg-neutral-100 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- 시간 설정 슬라이더군 -->
+            <div class="space-y-4 mb-6">
+                <div>
+                    <div class="flex justify-between text-sm font-medium mb-1.5 text-neutral-700">
+                        <span>🍅 집중 시간</span>
+                        <span class="text-tomato-500 font-bold" id="val-work">25분</span>
+                    </div>
+                    <input type="range" id="input-work" min="1" max="60" value="25" oninput="updateRangeLabel('work', this.value)" class="w-full accent-tomato-500">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-sm font-medium mb-1.5 text-neutral-700">
+                        <span>🌱 짧은 휴식 시간</span>
+                        <span class="text-emerald-500 font-bold" id="val-short">5분</span>
+                    </div>
+                    <input type="range" id="input-short" min="1" max="30" value="5" oninput="updateRangeLabel('short', this.value)" class="w-full accent-emerald-500">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-sm font-medium mb-1.5 text-neutral-700">
+                        <span>🌊 긴 휴식 시간</span>
+                        <span class="text-sky-500 font-bold" id="val-long">15분</span>
+                    </div>
+                    <input type="range" id="input-long" min="1" max="45" value="15" oninput="updateRangeLabel('long', this.value)" class="w-full accent-sky-500">
+                </div>
+            </div>
+
+            <!-- 고급 스위치 설정군 -->
+            <div class="space-y-3.5 border-t border-neutral-100 pt-4 mb-6">
+                <!-- 자동시작 토글들 -->
+                <div class="flex items-center justify-between text-sm">
+                    <span class="text-neutral-700 font-medium">휴식 자동 시작</span>
+                    <label class="relative inline-flex items-center cursor-pointer select-none">
+                        <input type="checkbox" id="check-auto-break" class="sr-only peer">
+                        <div class="w-11 h-6 bg-neutral-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-tomato-500"></div>
+                    </label>
+                </div>
+                <div class="flex items-center justify-between text-sm">
+                    <span class="text-neutral-700 font-medium">집중 자동 시작</span>
+                    <label class="relative inline-flex items-center cursor-pointer select-none">
+                        <input type="checkbox" id="check-auto-work" class="sr-only peer">
+                        <div class="w-11 h-6 bg-neutral-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-tomato-500"></div>
+                    </label>
+                </div>
+                <!-- 소리 볼륨 조절 -->
+                <div>
+                    <div class="flex justify-between text-sm font-medium mb-1.5 text-neutral-700">
+                        <span class="flex items-center gap-1"><i data-lucide="volume-2" class="w-4 h-4 text-neutral-500"></i>알림음 볼륨</span>
+                        <span id="val-volume">70%</span>
+                    </div>
+                    <input type="range" id="input-volume" min="0" max="100" value="70" oninput="updateVolumeLabel(this.value)" class="w-full accent-neutral-600">
+                </div>
+            </div>
+
+            <!-- 확인/저장 단추 -->
+            <div class="flex gap-2">
+                <button onclick="saveAndApplySettings()" class="w-full bg-neutral-800 hover:bg-neutral-900 text-white py-3 rounded-2xl text-sm font-semibold transition-all focus:outline-none">
+                    설정 저장 및 적용
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        /* ----------------------------------------------------
+         * 애플리케이션 상태 (State Management)
+         * ---------------------------------------------------- */
+        let state = {
+            currentMode: 'work', // 'work', 'short', 'long'
+            timeLeft: 25 * 60,
+            totalDuration: 25 * 60,
+            isRunning: false,
+            timerIntervalId: null,
+            completedWorkSessions: 0,
+            targetGoalSessions: 4,
+            settings: {
+                workTime: 25,  // 분 단위
+                shortTime: 5,
+                longTime: 15,
+                autoStartBreak: false,
+                autoStartWork: false,
+                volume: 70
+            },
+            tasks: [
+                { id: 'default-1', name: '이메일 확인하기 📧', completed: false },
+                { id: 'default-2', name: '스트레칭 및 물 한 모금 마시기 💧', completed: true }
+            ],
+            activeTaskId: null
+        };
+
+        // 로컬 스토리지 불러오기 설정
+        function loadSavedState() {
+            const savedSettings = localStorage.getItem('pomodoro_setting_config');
+            if (savedSettings) {
+                state.settings = JSON.parse(savedSettings);
+            }
+            const savedTasks = localStorage.getItem('pomodoro_task_list');
+            if (savedTasks) {
+                state.tasks = JSON.parse(savedTasks);
+            }
+            const savedActiveTask = localStorage.getItem('pomodoro_active_task_id');
+            if (savedActiveTask) {
+                state.activeTaskId = savedActiveTask;
+            }
+        }
+
+        function saveStateToStorage() {
+            localStorage.setItem('pomodoro_setting_config', JSON.stringify(state.settings));
+            localStorage.setItem('pomodoro_task_list', JSON.stringify(state.tasks));
+            localStorage.setItem('pomodoro_active_task_id', state.activeTaskId || '');
+        }
+
+        /* ----------------------------------------------------
+         * 오프라인 안전 웹오디오 합성 사운드엔진 (No CORS Audio files)
+         * ---------------------------------------------------- */
+        function triggerSoundNotification(type) {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                
+                const ctx = new AudioContext();
+                const masterVol = ctx.createGain();
+                masterVol.gain.setValueAtTime(state.settings.volume / 100, ctx.currentTime);
+                masterVol.connect(ctx.destination);
+
+                if (type === 'click') {
+                    // 가벼운 똑딱 사운드
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(1000, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.1, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.05);
+                    
+                    osc.connect(gain);
+                    gain.connect(masterVol);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.06);
+                } 
+                else if (type === 'complete_session') {
+                    // 맑고 경쾌한 이중 화음 차임
+                    const notes = [523.25, 659.25, 783.99]; // C5, E5, G5
+                    notes.forEach((freq, idx) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime + (idx * 0.12));
+                        
+                        gain.gain.setValueAtTime(0.3, ctx.currentTime + (idx * 0.12));
+                        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + (idx * 0.12) + 0.5);
+                        
+                        osc.connect(gain);
+                        gain.connect(masterVol);
+                        osc.start(ctx.currentTime + (idx * 0.12));
+                        osc.stop(ctx.currentTime + (idx * 0.12) + 0.6);
+                    });
+                }
+                else if (type === 'complete_break') {
+                    // 기분 좋은 역방향 아르페지오 소리
+                    const notes = [783.99, 523.25]; // G5, C5
+                    notes.forEach((freq, idx) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime + (idx * 0.15));
+                        
+                        gain.gain.setValueAtTime(0.2, ctx.currentTime + (idx * 0.15));
+                        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + (idx * 0.15) + 0.4);
+                        
+                        osc.connect(gain);
+                        gain.connect(masterVol);
+                        osc.start(ctx.currentTime + (idx * 0.15));
+                        osc.stop(ctx.currentTime + (idx * 0.15) + 0.5);
+                    });
+                }
+            } catch (e) {
+                console.error("오디오 재생 실패 (브라우저 정책에 의한 소리 제약일 수 있음):", e);
+            }
+        }
+
+        /* ----------------------------------------------------
+         * 코어 타이머 구동 로직
+         * ---------------------------------------------------- */
+        function updateTimerDOM() {
+            const minutes = Math.floor(state.timeLeft / 60);
+            const seconds = state.timeLeft % 60;
+            const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            
+            // 메인 카운트다운 숫자 변경
+            document.getElementById('time-display').innerText = formattedTime;
+            
+            // 브라우저 탭 타이틀 동적 동기화
+            const emoji = state.currentMode === 'work' ? '🍅' : (state.currentMode === 'short' ? '🌱' : '🌊');
+            const stateKorean = state.currentMode === 'work' ? '집중' : '휴식';
+            document.title = `${formattedTime} [${stateKorean}] | 하루집중`;
+
+            // SVG 도넛 프로그레스 링 갱신
+            const progressCircle = document.getElementById('timer-progress');
+            const circumference = 2 * Math.PI * 90; // 대략 565.48
+            const rawPercentage = state.timeLeft / state.totalDuration;
+            const offset = circumference - (rawPercentage * circumference);
+            progressCircle.style.strokeDashoffset = isNaN(offset) ? 0 : offset;
+        }
+
+        function toggleTimer() {
+            triggerSoundNotification('click');
+            if (state.isRunning) {
+                pauseTimer();
+            } else {
+                startTimer();
+            }
+        }
+
+        function startTimer() {
+            if (state.isRunning) return;
+            state.isRunning = true;
+            
+            // 플레이 버튼 이미지 일시정지 아이콘으로 변경
+            document.getElementById('icon-play').setAttribute('data-lucide', 'pause');
+            document.getElementById('btn-play').classList.remove('bg-tomato-500', 'hover:bg-tomato-600', 'shadow-tomato-500/20');
+            document.getElementById('btn-play').classList.add('bg-neutral-800', 'hover:bg-neutral-900', 'shadow-neutral-800/20');
+            
+            // 모드별 펄스 레이블 연출
+            document.getElementById('live-indicator').classList.add('animate-ping');
+
+            lucide.createIcons();
+
+            state.timerIntervalId = setInterval(() => {
+                if (state.timeLeft > 0) {
+                    state.timeLeft--;
+                    updateTimerDOM();
+                } else {
+                    handleTimerEnd();
+                }
+            }, 1000);
+        }
+
+        function pauseTimer() {
+            if (!state.isRunning) return;
+            state.isRunning = false;
+            clearInterval(state.timerIntervalId);
+            
+            // 일시정지 아이콘을 다시 플레이 아이콘으로 환원
+            document.getElementById('icon-play').setAttribute('data-lucide', 'play');
+            
+            const btnPlay = document.getElementById('btn-play');
+            btnPlay.classList.add('bg-tomato-500', 'hover:bg-tomato-600', 'shadow-tomato-500/20');
+            btnPlay.classList.remove('bg-neutral-800', 'hover:bg-neutral-900', 'shadow-neutral-800/20');
+            
+            document.getElementById('live-indicator').classList.remove('animate-ping');
+            lucide.createIcons();
+        }
+
+        function resetTimer() {
+            triggerSoundNotification('click');
+            pauseTimer();
+            setInitialTime();
+            updateTimerDOM();
+        }
+
+        function setInitialTime() {
+            if (state.currentMode === 'work') {
+                state.timeLeft = state.settings.workTime * 60;
+            } else if (state.currentMode === 'short') {
+                state.timeLeft = state.settings.shortTime * 60;
+            } else if (state.currentMode === 'long') {
+                state.timeLeft = state.settings.longTime * 60;
+            }
+            state.totalDuration = state.timeLeft;
+        }
+
+        // 세션 완료 알림 처리 및 모드 전환
+        function handleTimerEnd() {
+            pauseTimer();
+
+            if (state.currentMode === 'work') {
+                state.completedWorkSessions++;
+                triggerSoundNotification('complete_session');
+                
+                // 완료 횟수 표시 업데이트
+                updateCompletionBadge();
+
+                // 어떤 휴식을 줄지 선택 (4번째 집중 완료마다 긴 휴식)
+                if (state.completedWorkSessions % state.targetGoalSessions === 0) {
+                    showUIMessage("훌륭합니다! 연속 4번 집중하셨네요. 깊은 휴식을 가지세요. 🌊");
+                    switchMode('long', state.settings.autoStartBreak);
+                } else {
+                    showUIMessage("한 세션 집중 완료! 잠깐 시원하게 스트레칭을 하세요. 🌱");
+                    switchMode('short', state.settings.autoStartBreak);
+                }
+            } else {
+                // 휴식이 끝났을 때
+                triggerSoundNotification('complete_break');
+                showUIMessage("재충전 완료! 이제 다시 고도의 집중 모드로 들어가 볼까요? 🍅");
+                switchMode('work', state.settings.autoStartWork);
+            }
+        }
+
+        function skipSession() {
+            triggerSoundNotification('click');
+            if (state.currentMode === 'work') {
+                // 강제 스킵도 카운트 원할 시 증가
+                if (confirm("아직 집중 시간이 남았습니다. 강제로 건너뛰고 휴식으로 넘어갈까요?")) {
+                    handleTimerEnd();
+                }
+            } else {
+                switchMode('work', state.settings.autoStartWork);
+            }
+        }
+
+        /* ----------------------------------------------------
+         * 인터페이스 전반 렌더링 및 모드 전환 애니메이션 효과
+         * ---------------------------------------------------- */
+        function switchMode(mode, autoPlay = false) {
+            pauseTimer();
+            state.currentMode = mode;
+            setInitialTime();
+            updateTimerDOM();
+
+            // 테마 및 디자인 UI 일괄 동적 갱신
+            const body = document.body;
+            const progressCircle = document.getElementById('timer-progress');
+            const stateText = document.getElementById('state-text');
+            const modeBadge = document.getElementById('mode-badge');
+            const liveDot = document.getElementById('live-indicator-dot');
+
+            // 탭 스타일 액티브/인액티브 전환
+            const btnWork = document.getElementById('btn-work');
+            const btnShort = document.getElementById('btn-short');
+            const btnLong = document.getElementById('btn-long');
+
+            // 모든 탭 스타일 기본화
+            [btnWork, btnShort, btnLong].forEach(btn => {
+                btn.className = "py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-300 text-neutral-600 hover:text-neutral-900";
+            });
+
+            if (mode === 'work') {
+                body.className = "bg-gradient-to-br from-rose-50 to-orange-50 min-h-screen flex items-center justify-center p-4 transition-all duration-700";
+                progressCircle.className.baseVal = "progress-ring__circle stroke-tomato-500";
+                stateText.innerText = "집중하는 시간";
+                stateText.className = "text-sm font-semibold text-tomato-500 mt-2 tracking-widest uppercase";
+                modeBadge.innerText = "WORK SESSION";
+                liveDot.className = "relative inline-flex rounded-full h-3 w-3 bg-red-500";
+                
+                btnWork.className = "py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-300 bg-white text-tomato-500 shadow-sm";
+            } 
+            else if (mode === 'short') {
+                body.className = "bg-gradient-to-br from-emerald-50 to-teal-100 min-h-screen flex items-center justify-center p-4 transition-all duration-700";
+                progressCircle.className.baseVal = "progress-ring__circle stroke-emerald-500";
+                stateText.innerText = "가벼운 휴식 시간";
+                stateText.className = "text-sm font-semibold text-emerald-500 mt-2 tracking-widest uppercase";
+                modeBadge.innerText = "SHORT BREAK";
+                liveDot.className = "relative inline-flex rounded-full h-3 w-3 bg-emerald-500";
+
+                btnShort.className = "py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-300 bg-white text-emerald-600 shadow-sm";
+            } 
+            else if (mode === 'long') {
+                body.className = "bg-gradient-to-br from-sky-50 to-blue-100 min-h-screen flex items-center justify-center p-4 transition-all duration-700";
+                progressCircle.className.baseVal = "progress-ring__circle stroke-sky-500";
+                stateText.innerText = "긴 충전 시간";
+                stateText.className = "text-sm font-semibold text-sky-500 mt-2 tracking-widest uppercase";
+                modeBadge.innerText = "LONG BREAK";
+                liveDot.className = "relative inline-flex rounded-full h-3 w-3 bg-sky-500";
+
+                btnLong.className = "py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-300 bg-white text-sky-600 shadow-sm";
+            }
+
+            if (autoPlay) {
+                setTimeout(startTimer, 1000);
+            }
+        }
+
+        function updateCompletionBadge() {
+            const badge = document.getElementById('session-count-badge');
+            badge.innerHTML = `<i data-lucide="award" class="w-3.5 h-3.5 text-yellow-500"></i> ${state.completedWorkSessions} 완료`;
+            lucide.createIcons();
+        }
+
+        // 브라우저 경고 대용 모달형 커스텀 메시지 박스 알람 연출
+        function showUIMessage(message) {
+            // 알림용 임시 배너 제작 및 노출
+            const banner = document.createElement('div');
+            banner.className = "fixed bottom-5 left-1/2 transform -translate-x-1/2 bg-neutral-900/90 text-white text-xs md:text-sm px-6 py-3.5 rounded-2xl shadow-xl z-50 flex items-center gap-2 transition-all duration-500 translate-y-2 opacity-0 font-medium border border-white/10";
+            banner.innerHTML = `<span>⚡</span> <span>${message}</span>`;
+            document.body.appendChild(banner);
+            
+            // 트리거 페이드인 애니메이션
+            setTimeout(() => {
+                banner.classList.remove('translate-y-2', 'opacity-0');
+            }, 50);
+
+            // 시간 경과 후 자동 페이드아웃 및 제거
+            setTimeout(() => {
+                banner.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => banner.remove(), 500);
+            }, 4500);
+        }
+
+        /* ----------------------------------------------------
+         * 인터랙티브 할 일(Task) 매니저 구동 영역
+         * ---------------------------------------------------- */
+        function renderTasks() {
+            const listContainer = document.getElementById('task-list');
+            const placeholder = document.getElementById('empty-task-placeholder');
+            
+            // 기존 돔 목록 비우기
+            listContainer.querySelectorAll('.task-item-row').forEach(el => el.remove());
+
+            if (state.tasks.length === 0) {
+                placeholder.classList.remove('hidden');
+                document.getElementById('task-completion-stats').innerText = "0개 완료됨";
+                document.getElementById('current-task-display').innerText = "작업을 등록해 보세요!";
+                return;
+            } else {
+                placeholder.classList.add('hidden');
+            }
+
+            // 완료된 태스크 세부 카운팅
+            const completedCount = state.tasks.filter(t => t.completed).length;
+            document.getElementById('task-completion-stats').innerText = `${completedCount} / ${state.tasks.length} 완료`;
+
+            state.tasks.forEach(task => {
+                const isSelected = state.activeTaskId === task.id;
+                
+                const taskRow = document.createElement('div');
+                taskRow.className = `task-item-row group flex items-center justify-between p-3 rounded-2xl transition-all border ${
+                    isSelected 
+                    ? 'bg-tomato-50/70 border-tomato-200 shadow-sm' 
+                    : 'bg-neutral-50/50 border-neutral-100 hover:bg-neutral-50'
+                }`;
+
+                // 왼쪽 (선택 라디오, 완료 체크 박스, 할 일 이름)
+                const leftSide = document.createElement('div');
+                leftSide.className = "flex items-center gap-3 flex-1 min-w-0";
+
+                // 타겟 고정 타겟 액티브 선택 표시용 커스텀 불릿
+                const activeSelector = document.createElement('button');
+                activeSelector.onclick = () => selectActiveTask(task.id);
+                activeSelector.className = `p-1 rounded-full transition-all flex-shrink-0 focus:outline-none ${
+                    isSelected ? 'text-tomato-500 scale-110' : 'text-neutral-300 hover:text-neutral-400'
+                }`;
+                activeSelector.innerHTML = `<i data-lucide="${isSelected ? 'target' : 'circle'}" class="w-4 h-4"></i>`;
+                activeSelector.title = "이 작업을 이번 세션 타겟으로 삼기";
+
+                // 할 일 체크박스
+                const checkbox = document.createElement('button');
+                checkbox.onclick = () => toggleTaskComplete(task.id);
+                checkbox.className = `w-5 h-5 rounded-md border flex items-center justify-center transition-all ${
+                    task.completed 
+                    ? 'bg-neutral-800 border-neutral-800 text-white' 
+                    : 'border-neutral-300 hover:border-neutral-400 bg-white'
+                }`;
+                checkbox.innerHTML = task.completed ? `<i data-lucide="check" class="w-3.5 h-3.5"></i>` : '';
+
+                // 할 일 내용 텍스트
+                const textSpan = document.createElement('span');
+                textSpan.className = `text-sm font-medium truncate ${
+                    task.completed ? 'line-through text-neutral-400' : 'text-neutral-700'
+                }`;
+                textSpan.innerText = task.name;
+
+                leftSide.appendChild(activeSelector);
+                leftSide.appendChild(checkbox);
+                leftSide.appendChild(textSpan);
+
+                // 우측 삭제 버튼
+                const deleteBtn = document.createElement('button');
+                deleteBtn.onclick = () => deleteTask(task.id);
+                deleteBtn.className = "text-neutral-300 hover:text-red-500 p-1 rounded-lg transition-colors md:opacity-0 group-hover:opacity-100 focus:outline-none";
+                deleteBtn.innerHTML = `<i data-lucide="trash" class="w-4 h-4"></i>`;
+
+                taskRow.appendChild(leftSide);
+                taskRow.appendChild(deleteBtn);
+
+                listContainer.appendChild(taskRow);
+            });
+
+            // 현재 가리키고 있는 메인 상단 타이머 표시판 갱신
+            const activeTask = state.tasks.find(t => t.id === state.activeTaskId);
+            const displayLabel = document.getElementById('current-task-display');
+            if (activeTask) {
+                displayLabel.innerHTML = `<span class="inline-block animate-pulse text-tomato-500 font-bold">● FOCUS : </span> ${activeTask.name}`;
+                displayLabel.className = "text-xs text-neutral-600 font-semibold tracking-tight mb-1 text-center max-w-[200px] truncate";
+            } else {
+                displayLabel.innerText = "작업을 선택해 보세요!";
+                displayLabel.className = "text-xs text-neutral-400 font-medium tracking-tight mb-1 text-center max-w-[180px] truncate";
+            }
+
+            lucide.createIcons();
+            saveStateToStorage();
+        }
+
+        function handleAddTask(event) {
+            event.preventDefault();
+            const input = document.getElementById('input-task-name');
+            const name = input.value.trim();
+            if (!name) return;
+
+            const newTask = {
+                id: 'task-' + Date.now(),
+                name: name,
+                completed: false
+            };
+
+            state.tasks.push(newTask);
+            
+            // 만약 현재 타겟으로 삼은 작업이 없다면 방금 추가한 것을 자동 타겟팅
+            if (!state.activeTaskId) {
+                state.activeTaskId = newTask.id;
+            }
+
+            input.value = '';
+            triggerSoundNotification('click');
+            renderTasks();
+        }
+
+        function toggleTaskComplete(id) {
+            state.tasks = state.tasks.map(task => {
+                if (task.id === id) {
+                    return { ...task, completed: !task.completed };
+                }
+                return task;
+            });
+            triggerSoundNotification('click');
+            renderTasks();
+        }
+
+        function selectActiveTask(id) {
+            state.activeTaskId = (state.activeTaskId === id) ? null : id; // 동일할 시 해제
+            triggerSoundNotification('click');
+            renderTasks();
+        }
+
+        function deleteTask(id) {
+            state.tasks = state.tasks.filter(task => task.id !== id);
+            if (state.activeTaskId === id) {
+                state.activeTaskId = state.tasks.length > 0 ? state.tasks[0].id : null;
+            }
+            triggerSoundNotification('click');
+            renderTasks();
+        }
+
+        /* ----------------------------------------------------
+         * 설정값 입출력 모달 연동 로직
+         * ---------------------------------------------------- */
+        function toggleSettingsModal(show) {
+            const modal = document.getElementById('settings-modal');
+            const card = document.getElementById('settings-modal-card');
+            
+            if (show) {
+                // 모달 열기 시 상태값을 슬라이더 및 체크박스에 사전 세팅
+                document.getElementById('input-work').value = state.settings.workTime;
+                document.getElementById('val-work').innerText = state.settings.workTime + '분';
+
+                document.getElementById('input-short').value = state.settings.shortTime;
+                document.getElementById('val-short').innerText = state.settings.shortTime + '분';
+
+                document.getElementById('input-long').value = state.settings.longTime;
+                document.getElementById('val-long').innerText = state.settings.longTime + '분';
+
+                document.getElementById('check-auto-break').checked = state.settings.autoStartBreak;
+                document.getElementById('check-auto-work').checked = state.settings.autoStartWork;
+
+                document.getElementById('input-volume').value = state.settings.volume;
+                document.getElementById('val-volume').innerText = state.settings.volume + '%';
+
+                // 효과음 발생 및 출력
+                triggerSoundNotification('click');
+                modal.classList.remove('hidden');
+                setTimeout(() => {
+                    modal.classList.remove('opacity-0');
+                    card.classList.remove('scale-95');
+                }, 10);
+            } else {
+                // 모달 닫기
+                modal.classList.add('opacity-0');
+                card.classList.add('scale-95');
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                }, 300);
+            }
+        }
+
+        function updateRangeLabel(mode, val) {
+            document.getElementById(`val-${mode}`).innerText = val + '분';
+        }
+
+        function updateVolumeLabel(val) {
+            document.getElementById('val-volume').innerText = val + '%';
+        }
+
+        function saveAndApplySettings() {
+            state.settings.workTime = parseInt(document.getElementById('input-work').value);
+            state.settings.shortTime = parseInt(document.getElementById('input-short').value);
+            state.settings.longTime = parseInt(document.getElementById('input-long').value);
+            state.settings.autoStartBreak = document.getElementById('check-auto-break').checked;
+            state.settings.autoStartWork = document.getElementById('check-auto-work').checked;
+            state.settings.volume = parseInt(document.getElementById('input-volume').value);
+
+            // 로컬 스토리지에 영구 보존
+            saveStateToStorage();
+
+            // 현재 타이밍 시간 재설정 및 동기화
+            resetTimer();
+
+            // 모달창 닫기
+            toggleSettingsModal(false);
+            showUIMessage("타이머 커스텀 설정이 정상적으로 적용되었습니다! ⚙️");
+        }
+
+        /* ----------------------------------------------------
+         * 초기화 실행부
+         * ---------------------------------------------------- */
+        window.onload = function() {
+            // 외부 저장소 데이터 복원 적용
+            loadSavedState();
+
+            // 초기 타이머 세팅 갱신
+            setInitialTime();
+            updateTimerDOM();
+
+            // 태스크 목록 로딩
+            renderTasks();
+
+            // 백그라운드 구동 중 탭 포커스를 잃었을 때 타이머 정확도 유지 처리
+            // (Page Visibility API 사용하여 탭 포커스 복원 시 타이머 일체화 대비)
+            document.addEventListener("visibilitychange", function() {
+                if (!document.hidden && state.isRunning) {
+                    // 필요 시 여기에서 실시간 타임스탬프 계산 보정 논리를 구현할 수 있습니다.
+                    // 현재는 보편적인 setInterval 흐름으로 최적화 처리.
+                }
+            });
+
+            // Lucide 아이콘 최종 초기화 렌더링
+            lucide.createIcons();
+        }
+    </script>
+</body>
+</html>
